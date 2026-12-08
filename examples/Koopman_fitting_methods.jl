@@ -280,6 +280,14 @@ n_xy_total = size(X_train_raw, 2)
 println("Raw training data: ", size(X_train_raw), "  (", n_xy_total, " snapshot pairs)")
 print_mem("after multi-trajectory generation")
 
+# `dim` is the ORIGINAL state dimension; fitting uses only showdim.
+dim = size(X_train_raw, 1)
+length(unique(showdim)) == n_show || error("showdim contains repeated indices")
+all(d -> 1 <= d <= dim, showdim) || error("showdim must be a subset of 1:$dim")
+
+X_train_show = X_train_raw[showdim, :]
+Y_train_show = Y_train_raw[showdim, :]
+
 # ---------------------------------------------------------------------------
 # Figure 01 — Original training data (multi-trajectory pool)
 # ---------------------------------------------------------------------------
@@ -312,7 +320,7 @@ S_train_list = Matrix{Float64}[]
 for t in 1:n_traj
     start_col = (t - 1) * m_traj + 1
     end_col   = t * m_traj
-    X_traj    = X_train_raw[showdim, start_col:end_col]
+    X_traj    = X_train_show[:, start_col:end_col]
     S_traj    = build_hankel_multichannel(X_traj, m_embed, tau_delay)
     push!(S_train_list, S_traj)
 end
@@ -324,7 +332,7 @@ println("S_train: ", size(S_train), "  (", n_traj, " trajectories × ", n_pairs_
 # ---------------------------------------------------------------------------
 phys_rows = [(j - 1) * m_embed + 1 for j in 1:n_show]
 X_train_delay = S_train[phys_rows, :]
-fig = fig_training_data(X_train_delay;
+fig = fig_training_data(S_train;
     dim=2, projection_dims=(1, 2),
     title="Training data — delay-conformed, current-time values",
     subtitle="$regime_system $regime_name",
@@ -334,7 +342,7 @@ println("Saved: 02_training_data_delay_conformed.png")
 fig = nothing; GC.gc()
 
 # ============================================================================
-# HAVOK RANK from energy threshold (0.99) on the HAVOK delay matrix
+# HAVOK RANK from energy threshold on the HAVOK delay matrix
 # ============================================================================
 println("\nComputing HAVOK energy-based rank ...")
 
@@ -553,23 +561,26 @@ for (mid, tag) in method_list
     # Training data selection and fit
     # -----------------------------------------------------------------------
     if mid in ("DMD", "EDMD")
-        # Plain methods: raw state-space data
-        X_fit = X_train_raw[showdim, :]
-        Y_fit = Y_train_raw[showdim, :]
-        println("  Using multi-trajectory pool: ", size(X_fit))
+        # Unembedded methods: only the currently shown physical coordinates.
+        X_fit = X_train_show
+        Y_fit = Y_train_show
+        println("  Using multi-trajectory shown-state pool: ", size(X_fit))
         res = state_analysis(X_fit, Y_fit, cfg)
 
     elseif mid == "HAVOK"
-        # HAVOK: single continuous trajectory (needs continuity for forcing)
-        S_havok = build_hankel_multichannel(X_havok_raw[showdim, :], m_embed, tau_delay)
-        println("  Using single continuous trajectory for HAVOK: ", size(S_havok))
+        # Continuous HAVOK trajectory, embedded only in the shown coordinates.
+        S_havok = build_hankel_multichannel(
+            X_havok_raw[showdim, :], m_embed, tau_delay)
+        println("  Using single continuous shown trajectory for HAVOK: ",
+                size(S_havok))
         res = hankel_analysis(S_havok, cfg)
 
     else
-        # All other Hankel methods: delay-embedded multi-trajectory pairs
-        pd = delay_embed_pairs(X_train_raw, Y_train_raw, cfg.m_embed, cfg.tau_delay;
+        # Pair-based Hankel methods: embed ONLY the shown coordinates.
+        pd = delay_embed_pairs(X_train_show, Y_train_show,
+                               cfg.m_embed, cfg.tau_delay;
                                n_trajectories=n_traj)
-        println("  Using delay-embedded pairs: ", size(pd.S))
+        println("  Using shown delay-embedded pairs: ", size(pd.S))
         res = pair_analysis(pd, cfg)
     end
     println("  Koopman matrix size: $(size(res.K))")
