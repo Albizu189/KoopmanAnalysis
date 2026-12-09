@@ -363,10 +363,12 @@ plot_labels = vcat(
 )
 
 if n_hidden > 0
+    n_plot = 2
     # P_plot[n_show+1:n_plot, :] = U_pod[:, 1:n_hidden]'
     P_plot = U_pod[:, 1:2]'
     plot_labels = ["POD1", "POD2"]
 end
+projection_title = n_hidden > 0 ? "first two POD modes" : "shown physical coordinates"
 
 X_train_delay = P_plot * S_train
 
@@ -374,7 +376,7 @@ fig = fig_training_data(X_train_delay;
     dim=2,
     projection_dims=(1, 2),
     dim_labels=plot_labels,
-    title="Training data — shown physical + POD projection",
+    title="Training data — $projection_title",
     subtitle="$regime_system $regime_name",
     param_str="m_embed=$m_embed, tau_delay=$tau_delay, " *
               "n_pairs=$(size(S_train,2))"
@@ -873,46 +875,79 @@ fig1 = nothing; GC.gc()
 # ============================================================================
 # FIGURE 11: SPECTRUM COMPARISON
 # ============================================================================
-println("\nBuilding Figure 11: Spectrum comparison...")
+println("\nBuilding Figure 11: Per-method spectrum comparison...")
 
-fig_spec = Figure(size=(1800, 800))
-Label(fig_spec[0, :], "Koopman spectrum comparison — all methods",
+n_methods = length(method_list)
+link_spectrum_axes = true  # false: independently autoscale each method
+
+fig_spec = Figure(size=(1800, 260 + 450 * n_methods))
+Label(fig_spec[0, 1:2], "Koopman spectrum comparison — individual methods",
       fontsize=24, font=:bold, tellwidth=false, halign=:center)
+Label(fig_spec[1, 1], "Discrete eigenvalues λ",
+      fontsize=20, font=:bold, tellwidth=false)
+Label(fig_spec[1, 2], "Continuous-time analogue μ = log(λ)/dt_eff",
+      fontsize=20, font=:bold, tellwidth=false)
 
-ax1 = Axis(fig_spec[1, 1], title="Discrete eigenvalues λ",
-    xlabel="Re(λ)", ylabel="Im(λ)", aspect=DataAspect(),
-    titlesize=20, titlefont=:bold)
-θ = range(0.0, 2π, length=200)
-lines!(ax1, cos.(θ), sin.(θ), color=(:black, 0.4), linewidth=1, linestyle=:dash)
-hlines!(ax1, 0.0, color=(:black, 0.2), linewidth=0.5)
-vlines!(ax1, 0.0, color=(:black, 0.2), linewidth=0.5)
+θ = range(0.0, 2π, length=300)
+ax_disc = Axis[]
+ax_cont = Axis[]
 
-ax2 = Axis(fig_spec[1, 2],
-    title="Continuous-time analogue  μ = log(λ)/dt_eff",
-    xlabel="Re(μ) (growth rate, 1/s)", ylabel="Im(μ) (angular frequency, rad/s)",
-    titlesize=20, titlefont=:bold)
-hlines!(ax2, 0.0, color=(:black, 0.2), linewidth=0.5)
-vlines!(ax2, 0.0, color=(:black, 0.4), linewidth=1, linestyle=:dash)
+for (i, (mid, tag)) in enumerate(method_list)
+    row = i + 1
+    λ_all = spectral_table[mid].λ
 
-for (mid, _) in method_list
-    if haskey(spectral_table, mid)
-        λ = spectral_table[mid].λ
-        μ = log.(λ) ./ dt_eff
-        scatter!(ax1, real.(λ), imag.(λ),
-                 color=(method_colors[mid], 0.6), markersize=6, label=mid)
-        scatter!(ax2, real.(μ), imag.(μ),
-                 color=(method_colors[mid], 0.6), markersize=6, label=mid)
+    # Keep every finite eigenvalue for the discrete plot. Zero eigenvalues
+    # remain there, but are excluded before taking the logarithm.
+    λ = filter(z -> isfinite(real(z)) && isfinite(imag(z)), λ_all)
+    μ = filter(z -> isfinite(real(z)) && isfinite(imag(z)),
+               [log(z) / dt_eff for z in λ if z != 0])
+
+    axλ = Axis(fig_spec[row, 1],
+        title="$mid: $tag  |  $(length(λ)) eigenvalues",
+        xlabel=i == n_methods ? "Re(λ)" : "",
+        ylabel="Im(λ)",
+        aspect=DataAspect(),
+        titlesize=17, titlefont=:bold)
+
+    axμ = Axis(fig_spec[row, 2],
+        title="$mid — continuous spectrum",
+        xlabel=i == n_methods ? "Re(μ) (growth rate, 1/s)" : "",
+        ylabel="Im(μ) (rad/s)",
+        titlesize=17, titlefont=:bold)
+
+    push!(ax_disc, axλ)
+    push!(ax_cont, axμ)
+
+    lines!(axλ, cos.(θ), sin.(θ),
+           color=(:black, 0.4), linewidth=1, linestyle=:dash)
+    hlines!(axλ, 0.0, color=(:black, 0.2), linewidth=0.5)
+    vlines!(axλ, 0.0, color=(:black, 0.2), linewidth=0.5)
+    hlines!(axμ, 0.0, color=(:black, 0.2), linewidth=0.5)
+    vlines!(axμ, 0.0, color=(:black, 0.4),
+            linewidth=1, linestyle=:dash)
+
+    if !isempty(λ)
+        scatter!(axλ, real.(λ), imag.(λ),
+                 color=(method_colors[mid], 0.75), markersize=5)
+    end
+    if !isempty(μ)
+        scatter!(axμ, real.(μ), imag.(μ),
+                 color=(method_colors[mid], 0.75), markersize=5)
     end
 end
 
-Legend(fig_spec[1, 3],
-       [MarkerElement(color=method_colors[mid], marker=:circle)
-        for (mid, _) in method_list],
-       [mid for (mid, _) in method_list], "Method")
+if link_spectrum_axes
+    linkxaxes!(ax_disc...)
+    linkyaxes!(ax_disc...)
+    linkxaxes!(ax_cont...)
+    linkyaxes!(ax_cont...)
+end
 
-save(joinpath(save_dir, "11_spectrum_comparison.png"), fig_spec)
-println("Saved: 11_spectrum_comparison.png")
-fig_spec = nothing; GC.gc()
+colgap!(fig_spec.layout, 1, 25)
+save(joinpath(save_dir, "11_spectrum_comparison_by_method.png"), fig_spec)
+println("Saved: 11_spectrum_comparison_by_method.png")
+fig_spec = nothing
+GC.gc()
 
 # ============================================================================
 # FIGURE 12: RBF CENTRES per method
@@ -970,7 +1005,7 @@ for mid in rbf_methods
         dim=2,
         projection_dims=(1, 2),
         dim_labels=plot_labels,
-        title="$mid — $(ktype) RBF centres (physical + POD projection)",
+        title="$mid — $(ktype) RBF centres ($projection_title)",
         subtitle="$regime_system $regime_name",
         param_str="nRBF=$(size(cd, 2)), n_state=$n_state"
     )
