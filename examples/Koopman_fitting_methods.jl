@@ -228,16 +228,16 @@ dt_internal = 0.01
 nLag        = 10
 dt_eff      = dt_internal * nLag
 
-n_train  = 1000000
+n_train  = 100000
 n_pred   = 1000
 
-m_embed   = 20
+m_embed   = 2
 tau_delay = 1
 max_lag   = (m_embed - 1) * tau_delay
 
 burn_in  = 0   # discarded snapshots from the start of each trajectory
 
-n_traj       = 2000
+n_traj       = 200
 window_ic    = 1.0
 
 # Length of each training trajectory (including lag buffer for delay embedding)
