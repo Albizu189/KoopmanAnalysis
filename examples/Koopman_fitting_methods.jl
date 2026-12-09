@@ -328,18 +328,62 @@ S_train = hcat(S_train_list...)
 println("S_train: ", size(S_train), "  (", n_traj, " trajectories × ", n_pairs_per_traj, " delay states)")
 
 # ---------------------------------------------------------------------------
-# Figure 02 — Training data delay-conformed (current-time values only)
+# POD of the SHOWN-ONLY delay matrix — visualization only, as in old script
 # ---------------------------------------------------------------------------
-phys_rows = [(j - 1) * m_embed + 1 for j in 1:n_show]
-X_train_delay = S_train[phys_rows, :]
-fig = fig_training_data(S_train;
-    dim=2, projection_dims=(1, 2),
-    title="Training data — delay-conformed, current-time values",
+n_state  = n_show * m_embed
+n_hidden = dim - n_show
+n_plot   = dim
+phys_idx = [(j - 1) * m_embed + 1 for j in 1:n_show]
+
+if n_hidden > 0
+    # Memory-efficient POD: no n_state × n_snapshots Vt allocation.
+    G_pod = S_train * S_train'
+    E_pod = eigen(Symmetric(G_pod))
+    p_pod = sortperm(E_pod.values; rev=true)
+
+    U_pod = E_pod.vectors[:, p_pod]
+    σ_pod = sqrt.(max.(E_pod.values[p_pod], 0.0))
+
+    println("  POD singular values (first $(min(10, n_state))): ",
+            round.(σ_pod[1:min(10, n_state)], digits=4))
+else
+    U_pod = Matrix{Float64}(I, n_state, n_state)
+    σ_pod = ones(n_state)
+end
+
+# P_plot: shown physical coordinates + first (dim-n_show) POD directions.
+P_plot = zeros(n_plot, n_state)
+for j in 1:n_show
+    P_plot[j, phys_idx[j]] = 1.0
+end
+
+plot_labels = vcat(
+    ["x$(d)" for d in showdim],
+    ["POD$h" for h in 1:n_hidden]
+)
+
+if n_hidden > 0
+    # P_plot[n_show+1:n_plot, :] = U_pod[:, 1:n_hidden]'
+    P_plot = U_pod[:, 1:2]'
+    plot_labels = ["POD1", "POD2"]
+end
+
+X_train_delay = P_plot * S_train
+
+fig = fig_training_data(X_train_delay;
+    dim=2,
+    projection_dims=(1, 2),
+    dim_labels=plot_labels,
+    title="Training data — shown physical + POD projection",
     subtitle="$regime_system $regime_name",
-    param_str="m_embed=$m_embed, tau_delay=$tau_delay, n_pairs=$(size(S_train,2))")
+    param_str="m_embed=$m_embed, tau_delay=$tau_delay, " *
+              "n_pairs=$(size(S_train,2))"
+)
+
 save(joinpath(save_dir, "02_training_data_delay_conformed.png"), fig)
 println("Saved: 02_training_data_delay_conformed.png")
-fig = nothing; GC.gc()
+fig = nothing
+GC.gc()
 
 # ============================================================================
 # HAVOK RANK from energy threshold on the HAVOK delay matrix
@@ -375,26 +419,26 @@ X_test_raw, Y_test_raw, _, _, _ = edmd_training_data(
     center         = x0_silent
 )
 
-n_state = n_show * m_embed
-phys_idx = [(j - 1) * m_embed + 1 for j in 1:n_show]
-
-# Build per-trajectory delay matrices and extract ICs
-S0_test = zeros(n_state, n_traj_test)           # delay-space initial conditions
-S_test_for_havok = Matrix{Float64}[]            # full delay matrices for HAVOK forcing
+# Prediction receives only the shown delay state at the anchor.
+# Future test values are retained exclusively as ground truth.
+S0_test = zeros(n_state, n_traj_test)
 X_true_all = zeros(n_show, n_pred + 1, n_traj_test)
 
 for t in 1:n_traj_test
     start_col = (t - 1) * m_test + 1
     end_col   = t * m_test
     X_traj    = X_test_raw[showdim, start_col:end_col]
-    
-    S_traj = build_hankel_multichannel(X_traj, m_embed, tau_delay)
-    push!(S_test_for_havok, S_traj)
-    S0_test[:, t] = S_traj[:, 1]
-    
-    # True trajectory from the anchor point (first valid delay state)
+
     anchor_raw_idx = max_lag + 1
-    X_true_all[:, :, t] = X_traj[:, anchor_raw_idx : anchor_raw_idx + n_pred]
+
+    # Only the initial history constructs the delay-state initial condition.
+    X_seed = X_traj[:, 1:anchor_raw_idx]
+    S0_test[:, t] = build_hankel_multichannel(
+        X_seed, m_embed, tau_delay)[:, 1]
+
+    # Future values are used only for evaluating prediction error.
+    X_true_all[:, :, t] =
+        X_traj[:, anchor_raw_idx:(anchor_raw_idx + n_pred)]
 end
 
 println("  Test trajectories: $n_traj_test × $m_test steps")
