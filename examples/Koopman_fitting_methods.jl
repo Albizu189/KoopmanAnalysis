@@ -570,6 +570,43 @@ function predict_edmd_rbf(res, S_ics::AbstractMatrix, n_pred::Int)
     return X_pred
 end
 
+function predict_havok_from_ics(res, S_ics::AbstractMatrix,
+                                n_pred::Int; dt::Real)
+    A = res.dict_info.A
+    Bv = vec(res.dict_info.B)
+    U_r = res.U_r
+
+    r = size(U_r, 2)
+    r_lin = r - 1
+    n_traj = size(S_ics, 2)
+
+    X_pred = zeros(1, n_pred + 1, n_traj)
+
+    for j in 1:n_traj
+        s0 = S_ics[:, j]
+        v_full = U_r' * s0
+
+        v = collect(v_full[1:r_lin])
+        u = v_full[r]       # frozen initial forcing: no future information
+
+        X_pred[1, 1, j] = s0[1]
+
+        for k in 1:n_pred
+            k1 = A * v                      .+ Bv .* u
+            k2 = A * (v .+ 0.5 .* dt .* k1) .+ Bv .* u
+            k3 = A * (v .+ 0.5 .* dt .* k2) .+ Bv .* u
+            k4 = A * (v .+ dt .* k3)        .+ Bv .* u
+
+            v .+= (dt / 6) .* (k1 .+ 2 .* (k2 .+ k3) .+ k4)
+
+            s_next = U_r * vcat(v, u)
+            X_pred[1, k+1, j] = s_next[1]
+        end
+    end
+
+    return X_pred
+end
+
 function compute_rmse(X_true::AbstractArray, X_pred::AbstractArray)
     diff = X_true .- X_pred
     return sqrt(mean(diff .^ 2))
@@ -651,18 +688,10 @@ for (mid, tag) in method_list
         X_true = reshape(X_true_all[1, :, :], 1, n_pred + 1, n_traj_test)
 
     elseif mid == "HAVOK"
-        A = res.dict_info.A
-        B = res.dict_info.B
-        U_r = res.U_r
-        X_pred = zeros(1, n_pred + 1, n_traj_test)
-        X_true = zeros(1, n_pred + 1, n_traj_test)
-        for j in 1:n_traj_test
-            X_true_j, X_pred_j = havok_predict(A, B, U_r, S_test_for_havok[j],
-                                                [1], n_pred;
-                                                dt=dt_eff, use_true_forcing=true)
-            X_true[:, :, j] = X_true_j
-            X_pred[:, :, j] = X_pred_j
-        end
+        X_pred = predict_havok_from_ics(
+            res, S0_test, n_pred; dt=dt_eff)
+        X_true = reshape(
+            X_true_all[1, :, :], 1, n_pred + 1, n_traj_test)
 
     elseif mid == "EDMD"
         # EDMD: plain RBF, no embedding
@@ -891,46 +920,65 @@ fig_spec = nothing; GC.gc()
 println("\nBuilding Figure 12: RBF centres...")
 
 rbf_methods = [mid for (mid, _) in method_list
-               if build_method_config(mid; dt=dt_eff, r_havok=r_havok).dict_type == :RBF]
+               if build_method_config(
+                   mid; dt=dt_eff, r_havok=r_havok
+               ).dict_type == :RBF]
+
+n_bg = min(10000, size(X_train_delay, 2))
+rng_bg = MersenneTwister(SEED)
+idx_bg = rand(rng_bg, 1:size(X_train_delay, 2), n_bg)
+bg_plot = X_train_delay[:, idx_bg]
 
 for mid in rbf_methods
     res_l = all_results[mid]["res"]
-    
-    # dict_info is a field of AnalysisResult (struct, not Dict)
-    # Check if it has the :centers key (dict_info is typically a NamedTuple)
     di = res_l.dict_info
     (!haskey(di, :centers)) && continue
 
     cd = di.centers
+
     if !isnothing(res_l.U_r)
+        # Reduced Hankel-EDMD centres → shown delay coordinates.
         cd = res_l.U_r * cd
     end
+
     ktype = get(di, :kernel_type, :thinplate)
 
-    local fig_rbf = Figure(size=(800, 800))
-    ax = Axis(fig_rbf[1, 1], title="$mid — $(ktype) RBF centres ($(size(cd, 2)))",
-        xlabel="v", ylabel="w", titlesize=20, titlefont=:bold)
+    if mid in ("Hankel_EDMD", "Hankel_EDMD_r")
+        size(cd, 1) == n_state ||
+            error("$mid centres have size $(size(cd)); " *
+                  "expected ($n_state, :)")
 
-    n_bg = min(10000, size(X_train_raw, 2))
-    rng_bg = MersenneTwister(SEED)
-    idx_bg = rand(rng_bg, 1:size(X_train_raw, 2), n_bg)
-    scatter!(ax, X_train_raw[1, idx_bg], X_train_raw[2, idx_bg],
-             color=(:gray, 0.1), markersize=2)
+        centres_plot = P_plot * cd
 
-    if size(cd, 1) == 2
-        scatter!(ax, cd[1, :], cd[2, :],
-                 color=:red, markersize=8, marker=:x, label="centres")
-    elseif size(cd, 1) == n_show * m_embed
-        v_c = cd[1, :]
-        w_c = cd[(2 - 1) * m_embed + 1, :]
-        scatter!(ax, v_c, w_c,
-                 color=:red, markersize=8, marker=:x, label="centres")
+    else
+        # Unembedded EDMD centres have no delay coordinates, so P_plot
+        # cannot be applied to them under partial observation.
+        if n_show != dim
+            println("  Skipping $mid centres: unembedded centres do not " *
+                    "live in the shown delay space")
+            continue
+        end
+
+        centres_plot = cd
     end
-    axislegend(ax)
+
+    size(centres_plot, 1) == n_plot ||
+        error("$mid plotting centres have size $(size(centres_plot))")
+
+    local fig_rbf = fig_clusterized_data(
+        bg_plot, centres_plot;
+        dim=2,
+        projection_dims=(1, 2),
+        dim_labels=plot_labels,
+        title="$mid — $(ktype) RBF centres (physical + POD projection)",
+        subtitle="$regime_system $regime_name",
+        param_str="nRBF=$(size(cd, 2)), n_state=$n_state"
+    )
 
     save(joinpath(save_dir, "12_rbf_centers_$mid.png"), fig_rbf)
     println("Saved: 12_rbf_centers_$mid.png")
-    fig_rbf = nothing; GC.gc()
+    fig_rbf = nothing
+    GC.gc()
 end
 
 # ============================================================================
