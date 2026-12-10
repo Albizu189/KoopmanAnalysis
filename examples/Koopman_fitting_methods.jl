@@ -707,7 +707,7 @@ for (mid, tag) in method_list
         if mid == "Hankel_EDMD"
             X_test_old_style = rk4(
                 f_det, x0_silent .+ ones(dim), dt_internal,
-                10000 + max_lag; nLag=nLag
+                11000 + max_lag; nLag=nLag
             )
 
             S_test_old_style = build_hankel_multichannel(
@@ -728,16 +728,16 @@ for (mid, tag) in method_list
             
             # Ground truth along the same old-style test windows.
             # predict_edmd_rbf returns the first shown coordinate, v for showdim=[1].
-            maximum(old_style_starts) + n_pred <= size(S_test_old_style, 2) ||
+            maximum(old_style_starts) + n_pred_old_style <= size(S_test_old_style, 2) ||
                 error("Old-style prediction windows exceed the generated test trajectory")
 
             n_old_style = length(old_style_starts)
 
-            X_true_old_style = zeros(1, n_pred + 1, n_old_style)
+            X_true_old_style = zeros(1, n_pred_old_style + 1, n_old_style)
 
             for (j, idx) in enumerate(old_style_starts)
                 X_true_old_style[1, :, j] .=
-                    S_test_old_style[phys_idx[1], idx:(idx + n_pred)]
+                    S_test_old_style[phys_idx[1], idx:(idx + n_pred_old_style)]
             end
 
             println("  Old-style starts: ", old_style_starts)
@@ -755,7 +755,7 @@ for (mid, tag) in method_list
                 param_str = "$sys_param_str  |  " *
                             "dt_eff=$(dt_eff)s, n_train=$n_train, " *
                             "nRBF=$(cfg.dict_params.nRBF), α=$(cfg.edmd_alpha), " *
-                            "n_pred=$n_pred, n_show=$n_show/$dim",
+                            "n_pred=$n_pred_old_style, n_show=$n_show/$dim",
                 max_trajectories = n_old_style
             )
 
