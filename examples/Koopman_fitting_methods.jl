@@ -704,6 +704,77 @@ for (mid, tag) in method_list
     elseif mid in ("Hankel_EDMD", "Hankel_EDMD_r")
         X_pred = predict_edmd_rbf(res, S0_test, n_pred)
         X_true = reshape(X_true_all[1, :, :], 1, n_pred + 1, n_traj_test)
+        if mid == "Hankel_EDMD"
+            X_test_old_style = rk4(
+                f_det, x0_silent .+ ones(dim), dt_internal,
+                10000 + max_lag; nLag=nLag
+            )
+
+            S_test_old_style = build_hankel_multichannel(
+                X_test_old_style[showdim, :], m_embed, tau_delay
+            )
+
+            old_style_starts = [1000, 2000, 3000, 4000, 5000]
+            n_pred_old_style = 5000
+
+            X_pred_old_style = predict_edmd_rbf(
+                res, S_test_old_style[:, old_style_starts], n_pred_old_style
+            )
+
+            println("  Old-style ICs finite: ",
+                    all(isfinite, X_pred_old_style))
+            println("  Old-style ICs maximum |prediction|: ",
+                    maximum(abs.(X_pred_old_style)))
+            
+            # Ground truth along the same old-style test windows.
+            # predict_edmd_rbf returns the first shown coordinate, v for showdim=[1].
+            maximum(old_style_starts) + n_pred <= size(S_test_old_style, 2) ||
+                error("Old-style prediction windows exceed the generated test trajectory")
+
+            n_old_style = length(old_style_starts)
+
+            X_true_old_style = zeros(1, n_pred + 1, n_old_style)
+
+            for (j, idx) in enumerate(old_style_starts)
+                X_true_old_style[1, :, j] .=
+                    S_test_old_style[phys_idx[1], idx:(idx + n_pred)]
+            end
+
+            println("  Old-style starts: ", old_style_starts)
+            println("  Old-style RMSE: ",
+                    compute_rmse(X_true_old_style, X_pred_old_style))
+
+            # Rebuild the old Figure 04 layout using the NEW operator.
+            fig_old_style = fig_prediction(
+                X_true_old_style, X_pred_old_style;
+                dt = dt_eff,
+                dim_labels = [sys_phys_label(regime_system, showdim[1])],
+                title = "State-space prediction (L² projection, shown coords only)",
+                subtitle = "$regime_system — $regime_name  |  " *
+                        "old-style long-trajectory ICs  |  new $mid operator",
+                param_str = "$sys_param_str  |  " *
+                            "dt_eff=$(dt_eff)s, n_train=$n_train, " *
+                            "nRBF=$(cfg.dict_params.nRBF), α=$(cfg.edmd_alpha), " *
+                            "n_pred=$n_pred, n_show=$n_show/$dim",
+                max_trajectories = n_old_style
+            )
+
+            save(
+                joinpath(save_dir, "04_predictions_old_style_$(mid).png"),
+                fig_old_style
+            )
+            println("  Saved: 04_predictions_old_style_$(mid).png")
+
+            # Keep the diagnostic reproducible without affecting the main results.
+            jldopen(save_path, "a+") do f
+                f["results/$mid/old_style_test/starts"] = old_style_starts
+                f["results/$mid/old_style_test/X_true"] = X_true_old_style
+                f["results/$mid/old_style_test/X_pred"] = X_pred_old_style
+            end
+
+            fig_old_style = nothing
+            GC.gc()
+        end
 
     else
         error("Unknown method: $mid")
@@ -1038,6 +1109,7 @@ end
 # SAVE METADATA
 # ============================================================================
 jldopen(save_path, "a+") do f
+    # Run configuration
     f["metadata/sys_param_str"] = sys_param_str
     f["metadata/dt_internal"]   = dt_internal
     f["metadata/dt_eff"]        = dt_eff
@@ -1046,10 +1118,33 @@ jldopen(save_path, "a+") do f
     f["metadata/n_pred"]        = n_pred
     f["metadata/m_embed"]       = m_embed
     f["metadata/tau_delay"]     = tau_delay
+    f["metadata/max_lag"]       = max_lag
     f["metadata/n_traj"]        = n_traj
     f["metadata/n_traj_test"]   = n_traj_test
     f["metadata/avg_rmse"]      = avg_rmse
     f["metadata/method_list"]   = [m for (m, _) in method_list]
+
+    # Observation and delay-state layout
+    f["metadata/showdim"]       = collect(showdim)
+    f["metadata/n_show"]        = n_show
+    f["metadata/dim"]           = dim
+    f["metadata/n_hidden"]      = n_hidden
+    f["metadata/n_state"]       = n_state
+    f["metadata/phys_idx"]      = collect(phys_idx)
+
+    # Exact plotting coordinates used in the fitting figures.
+    # Materialise the adjoint returned by U_pod[:, 1:2]'.
+    f["metadata/n_plot"]           = n_plot
+    f["metadata/P_plot"]           = Matrix(P_plot)
+    f["metadata/plot_labels"]      = String.(plot_labels)
+    f["metadata/projection_title"] = projection_title
+
+    # Postprocessing and reproducibility metadata
+    f["metadata/r_havok"]        = r_havok
+    f["metadata/window_ic"]      = window_ic
+    f["metadata/window_ic_test"] = window_ic_test
+    f["metadata/x0_silent"]      = collect(x0_silent)
+    f["metadata/seed"]           = SEED
 end
 
 println("\nAll results saved to: $save_path")
