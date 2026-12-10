@@ -228,7 +228,7 @@ dt_internal = 0.01
 nLag        = 10
 dt_eff      = dt_internal * nLag
 
-n_train  = 1000000
+n_train  = 1500000
 n_pred   = 1000
 
 m_embed   = 20
@@ -461,10 +461,10 @@ METHOD_CONFIGS = Dict(
     "DMD"           => (dict=:none, m_embed=1,       tau_delay=1,          rank=nothing, extra=(; use_svd=false, return_ψ=false)),
     "Hankel_DMD"    => (dict=:none, m_embed=m_embed, tau_delay=tau_delay,  rank=nothing, extra=(; use_svd=true,  return_ψ=false)),
     "HAVOK"         => (dict=:havok, m_embed=m_embed, tau_delay=tau_delay, rank=:havok,  extra=(; use_svd=true,  return_ψ=false)),
-    "Hankel_DMD_r"  => (dict=:none, m_embed=m_embed, tau_delay=tau_delay,  rank=:havok,  extra=(; use_svd=true,  return_ψ=false)),
+    "Hankel_DMD_r"  => (dict=:none, m_embed=m_embed, tau_delay=tau_delay,  rank=2,  extra=(; use_svd=true,  return_ψ=false)),
     "EDMD"          => (dict=:RBF,  m_embed=1,       tau_delay=1,          rank=nothing, extra=(; use_svd=false, return_ψ=true)),
     "Hankel_EDMD"   => (dict=:RBF,  m_embed=m_embed, tau_delay=tau_delay,  rank=nothing, extra=(; use_svd=false,  return_ψ=true)),
-    "Hankel_EDMD_r" => (dict=:RBF,  m_embed=m_embed, tau_delay=tau_delay,  rank=:havok,  extra=(; use_svd=true,  return_ψ=true)),
+    "Hankel_EDMD_r" => (dict=:RBF,  m_embed=m_embed, tau_delay=tau_delay,  rank=2,  extra=(; use_svd=true,  return_ψ=true)),
 )
 
 function build_method_config(mid; dt, r_havok)

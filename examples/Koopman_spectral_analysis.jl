@@ -166,11 +166,40 @@ nK = size(K, 1)
 println("  Fit config: dict_type=$(cfg_fit.dict_type), r=$(cfg_fit.r)")
 println("  Operator: K $(size(K)), $(length(λ)) eigenvalues")
 
-# Plotting machinery (reconstruct from fit config)
+# Plotting machinery: same standard POD of the shown training delays
+# used by Koopman_fitting_methods.jl.
 n_state = cfg_fit.m_embed * n_show
-phys_idx = [(j - 1) * cfg_fit.m_embed + 1 for j in 1:n_show]
-P_plot = Matrix{Float64}(I, n_state, n_state)  # identity for now
-plot_labels = ["v(t)", "w(t)"]
+n_state >= 2 || error("Two-dimensional POD plotting requires n_state >= 2")
+
+S_pair = jldopen(save_path_fit, "r") do f
+    key = "fit/$spectral_method/S"
+    haskey(f, key) || error("Missing training delay matrix: $key")
+    read(f, key)
+end
+
+size(S_pair, 1) == n_state ||
+    error("Saved S has $(size(S_pair, 1)) rows; expected $n_state")
+
+# pd.S stores one terminal Y state after each trajectory's X-side columns.
+# Drop those terminal columns to recover exactly the S_train used for POD.
+size(S_pair, 2) % n_traj == 0 ||
+    error("Saved S is not divisible by n_traj")
+n_block = div(size(S_pair, 2), n_traj)
+n_block >= 2 || error("Saved S has no X-side training columns")
+
+keep_cols = vcat(
+    [((t - 1) * n_block + 1):(t * n_block - 1) for t in 1:n_traj]...
+)
+S_train_plot = S_pair[:, keep_cols]
+
+G_pod = S_train_plot * S_train_plot'
+E_pod = eigen(Symmetric(G_pod))
+p_pod = sortperm(E_pod.values; rev=true)
+U_pod = E_pod.vectors[:, p_pod]
+
+n_plot = 2
+P_plot = U_pod[:, 1:2]'
+plot_labels = ["POD1", "POD2"]
 
 plot_coords(S::AbstractMatrix) = P_plot * S
 plot_coords(s::AbstractVector) = P_plot * s
