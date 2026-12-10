@@ -41,7 +41,7 @@ using Dates
 CairoMakie.activate!(type="png")
 set_koopman_theme!()
 
-const SEED = 189
+const SEED = 42
 Random.seed!(SEED)
 
 # ============================================================================
@@ -450,7 +450,7 @@ println("  S0_test (delay ICs): $(size(S0_test))")
 # STATE-SPACE DICTIONARY (RBF) — subsampled before clustering to avoid OOM
 # ============================================================================
 const RBF_DICT_PARAMS = (nRBF=1000, include_states=true,
-                         kernel_type=:thinplate, seed=SEED,
+                         kernel_type=:thinplate, seed=nothing,
                          max_points=nothing)
 
 # ============================================================================
@@ -673,6 +673,7 @@ for (mid, tag) in method_list
     nK = size(res.K, 1)
     λ, Ξ = spectrum(res; howmany=min(1000, nK), krylovdim=min(nK, 1250))
     spectral_table[mid] = (λ=λ, Ξ=Ξ)
+    println("  max|λ| = ", maximum(abs, λ))
 
     # -----------------------------------------------------------------------
     # Predictions (explicit ICs from window-integrated sampling)
