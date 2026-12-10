@@ -41,7 +41,7 @@ using Dates
 CairoMakie.activate!(type="png")
 set_koopman_theme!()
 
-const SEED = 42
+const SEED = 189
 Random.seed!(SEED)
 
 # ============================================================================
@@ -622,10 +622,10 @@ method_list = [
     ("DMD",           "DMD (no embedding)"),
     ("Hankel_DMD",    "Hankel-DMD (full rank)"),
     ("HAVOK",         "HAVOK (continuous, RK4)"),
-    ("Hankel_DMD_r",  "Hankel-DMD (r = HAVOK rank)"),
+    ("Hankel_DMD_r",  "Hankel-DMD (r = $((METHOD_CONFIGS["Hankel_DMD_r"].rank == :havok) ? r_havok : METHOD_CONFIGS["Hankel_DMD_r"].rank))"),
     ("EDMD",          "RBF-EDMD (no embedding)"),
     ("Hankel_EDMD",   "Hankel RBF-EDMD (full)"),
-    ("Hankel_EDMD_r", "Hankel RBF-EDMD (r = HAVOK rank)"),
+    ("Hankel_EDMD_r", "Hankel RBF-EDMD (r = $((METHOD_CONFIGS["Hankel_EDMD_r"].rank == :havok) ? r_havok : METHOD_CONFIGS["Hankel_EDMD_r"].rank))"),
 ]
 
 all_results = Dict{String,Any}()
@@ -748,7 +748,7 @@ for (mid, tag) in method_list
             fig_old_style = fig_prediction(
                 X_true_old_style, X_pred_old_style;
                 dt = dt_eff,
-                dim_labels = [sys_phys_label(regime_system, showdim[1])],
+                dim_labels = ["v(t)"],
                 title = "State-space prediction (L² projection, shown coords only)",
                 subtitle = "$regime_system — $regime_name  |  " *
                         "old-style long-trajectory ICs  |  new $mid operator",
