@@ -1,0 +1,6 @@
+examples/LocalPaths.jl
+Project.toml
+my_run_zls_analysis_multithreads.sh
+logs/
+reports/
+results/
