@@ -320,7 +320,7 @@ const OLD_RESULTS_FILE = get(
     ENV,
     "KOOPMAN_OLD_RESULTS",
     "/data/sofia/Classical_Koopman/" *
-    "StateSpace-Large-multitraj-delays-highreg/" *
+    "HiddenDim-Large-multitraj-delays-highreg/" *
     "FHN-limit-cycle-regime/" *
     "state_space_multitraj_results-FHN-stable-limit-cycle-show1.jld2"
 )
