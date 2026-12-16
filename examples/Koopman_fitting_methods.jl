@@ -770,13 +770,13 @@ end
 # ============================================================================
 
 method_list = [
-    ("DMD",           "DMD (no embedding)"),
-    ("Hankel_DMD",    "Hankel-DMD (full rank)"),
-    ("HAVOK",         "HAVOK (continuous, RK4)"),
-    ("Hankel_DMD_r",  "Hankel-DMD (r = $((METHOD_CONFIGS["Hankel_DMD_r"].rank == :havok) ? r_havok : METHOD_CONFIGS["Hankel_DMD_r"].rank))"),
-    ("EDMD",          "RBF-EDMD (no embedding)"),
+#    ("DMD",           "DMD (no embedding)"),
+#    ("Hankel_DMD",    "Hankel-DMD (full rank)"),
+#    ("HAVOK",         "HAVOK (continuous, RK4)"),
+#    ("Hankel_DMD_r",  "Hankel-DMD (r = $((METHOD_CONFIGS["Hankel_DMD_r"].rank == :havok) ? r_havok : METHOD_CONFIGS["Hankel_DMD_r"].rank))"),
+#    ("EDMD",          "RBF-EDMD (no embedding)"),
     ("Hankel_EDMD",   "Hankel RBF-EDMD (full)"),
-    ("Hankel_EDMD_r", "Hankel RBF-EDMD (r = $((METHOD_CONFIGS["Hankel_EDMD_r"].rank == :havok) ? r_havok : METHOD_CONFIGS["Hankel_EDMD_r"].rank))"),
+#    ("Hankel_EDMD_r", "Hankel RBF-EDMD (r = $((METHOD_CONFIGS["Hankel_EDMD_r"].rank == :havok) ? r_havok : METHOD_CONFIGS["Hankel_EDMD_r"].rank))"),
 ]
 
 all_results = Dict{String,Any}()
