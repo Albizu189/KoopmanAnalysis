@@ -311,6 +311,157 @@ X_havok_raw = rk4(f_det, x0_havok, dt_internal, n_havok; nLag=nLag)
 energy_havok = 0.9999
 
 # ============================================================================
+# EXACT OLD-DATA COMPATIBILITY EXPERIMENT
+# ============================================================================
+
+const RUN_EXACT_OLD_DATA = true
+
+const OLD_RESULTS_FILE = get(
+    ENV,
+    "KOOPMAN_OLD_RESULTS",
+    "/data/sofia/Classical_Koopman/" *
+    "StateSpace-Large-multitraj-delays-highreg/" *
+    "FHN-limit-cycle-regime/" *
+    "state_space_multitraj_results-FHN-stable-limit-cycle-show1.jld2"
+)
+
+# ============================================================================
+# EXACT OLD-DATA COMPATIBILITY HELPERS
+# ============================================================================
+
+function load_old_reference(path::AbstractString)
+    isfile(path) || error(
+        "Old reference file not found: $path\n" *
+        "Set ENV[\"KOOPMAN_OLD_RESULTS\"] to its local path."
+    )
+
+    required = (
+        "X_aug", "Y_aug",
+        "dict_info", "K", "B_reduced", "lambda",
+        "S_test", "test_starts", "n_pred",
+        "X_true_delay", "X_pred_delay",
+        "showdim", "m_embed_delay", "tau_delay",
+        "n_traj", "m_traj", "n_state", "n_pairs_total",
+        "dt_eff", "phys_idx", "P_plot",
+    )
+
+    return jldopen(path, "r") do f
+        missing_keys = filter(k -> !haskey(f, k), required)
+        isempty(missing_keys) || error(
+            "The selected old file is missing required keys: " *
+            join(missing_keys, ", ")
+        )
+
+        (
+            X             = read(f, "X_aug"),
+            Y             = read(f, "Y_aug"),
+            dict_info     = read(f, "dict_info"),
+            K             = read(f, "K"),
+            B_reduced     = read(f, "B_reduced"),
+            lambda        = read(f, "lambda"),
+            S_test        = read(f, "S_test"),
+            test_starts   = Int.(read(f, "test_starts")),
+            n_pred        = Int(read(f, "n_pred")),
+            X_true_delay  = read(f, "X_true_delay"),
+            X_pred_delay  = read(f, "X_pred_delay"),
+            showdim       = read(f, "showdim"),
+            m_embed_delay = Int(read(f, "m_embed_delay")),
+            tau_delay     = Int(read(f, "tau_delay")),
+            n_traj        = Int(read(f, "n_traj")),
+            m_traj        = Int(read(f, "m_traj")),
+            n_state       = Int(read(f, "n_state")),
+            n_pairs_total = Int(read(f, "n_pairs_total")),
+            dt_eff        = read(f, "dt_eff"),
+            phys_idx      = Int.(read(f, "phys_idx")),
+            P_plot        = read(f, "P_plot"),
+        )
+    end
+end
+
+function pair_data_from_old_matrices(old_ref)
+    X_old = old_ref.X
+    Y_old = old_ref.Y
+
+    size(X_old) == size(Y_old) ||
+        error("Old X_aug and Y_aug have different sizes: " *
+              "$(size(X_old)) versus $(size(Y_old))")
+
+    n_state_old, n_pairs_total = size(X_old)
+    n_state_old == old_ref.n_state ||
+        error("Old X_aug has $n_state_old rows, but metadata says " *
+              "n_state=$(old_ref.n_state)")
+
+    n_pairs_total == old_ref.n_pairs_total ||
+        error("Old X_aug has $n_pairs_total columns, but metadata says " *
+              "n_pairs_total=$(old_ref.n_pairs_total)")
+
+    n_trajectories = old_ref.n_traj
+    n_pairs_total % n_trajectories == 0 ||
+        error("Old pair count is not divisible by n_traj=$n_trajectories")
+
+    n_pairs = div(n_pairs_total, n_trajectories)
+
+    expected_pairs =
+        old_ref.m_traj -
+        (old_ref.m_embed_delay - 1) * old_ref.tau_delay
+
+    n_pairs == expected_pairs ||
+        error("Inferred $n_pairs pairs per trajectory; expected " *
+              "$expected_pairs from the old embedding metadata")
+
+    # Each trajectory has n_pairs X states and one additional terminal Y state.
+    S_all = zeros(
+        n_state_old,
+        (n_pairs + 1) * n_trajectories
+    )
+    x_idx = Vector{Int}(undef, n_pairs_total)
+    y_idx = Vector{Int}(undef, n_pairs_total)
+    cols  = Vector{UnitRange{Int}}(undef, n_trajectories)
+
+    for i in 1:n_trajectories
+        src = ((i - 1) * n_pairs + 1):(i * n_pairs)
+        dst = (i - 1) * (n_pairs + 1)
+
+        # In the old materialised pairs, the next X state must be exactly
+        # the preceding Y state within each trajectory.
+        X_old[:, src[2:end]] == Y_old[:, src[1:end-1]] ||
+            error("Old X/Y pairs are not consecutive in trajectory $i; " *
+                  "they cannot be represented by one shared parent matrix")
+
+        S_all[:, (dst + 1):(dst + n_pairs)] .= X_old[:, src]
+        S_all[:, dst + n_pairs + 1] .= Y_old[:, last(src)]
+
+        x_idx[src] .= (dst + 1):(dst + n_pairs)
+        y_idx[src] .= (dst + 2):(dst + n_pairs + 1)
+
+        cols[i] = (dst + 1):(dst + n_pairs + 1)
+    end
+
+    pd_old = (
+        S       = S_all,
+        x       = x_idx,
+        y       = y_idx,
+        cols    = cols,
+        n_pairs = n_pairs,
+        m_traj  = old_ref.m_traj,
+    )
+
+    # Verify that the reconstruction reproduces every saved old pair exactly.
+    X_rec, Y_rec = pair_views(pd_old)
+    X_rec == X_old || error("Reconstructed X pairs differ from X_aug")
+    Y_rec == Y_old || error("Reconstructed Y pairs differ from Y_aug")
+
+    println("  Reconstructed shared parent: ", size(pd_old.S))
+    println("  Exact old pairs recovered:   ", n_pairs_total)
+    println("  Pairs per trajectory:        ", n_pairs)
+
+    return pd_old
+end
+
+relative_frobenius(A, B) =
+    norm(A - B) / max(norm(B), eps(Float64))
+
+# ============================================================================
 # TRAINING DELAY MATRIX — built per-trajectory to avoid cross-boundary leakage
 # ============================================================================
 println("\nBuilding per-trajectory delay matrix from training pool ...")
@@ -640,6 +791,52 @@ for (mid, tag) in method_list
     cfg = build_method_config(mid; dt=dt_eff, r_havok=r_havok)
     println(cfg)
 
+    old_ref = (mid == "Hankel_EDMD" && RUN_EXACT_OLD_DATA
+    ) ? load_old_reference(OLD_RESULTS_FILE) : nothing
+
+    if old_ref !== nothing
+        println("  Loaded exact old reference: ", OLD_RESULTS_FILE)
+
+        old_ref.showdim == showdim ||
+            error("Old file has showdim=$(old_ref.showdim), " *
+                "but the current experiment has showdim=$showdim")
+
+        old_ref.m_embed_delay == m_embed ||
+            error("Old m_embed=$(old_ref.m_embed_delay), current m_embed=$m_embed")
+
+        old_ref.tau_delay == tau_delay ||
+            error("Old tau_delay=$(old_ref.tau_delay), " *
+                "current tau_delay=$tau_delay")
+
+        old_ref.n_traj == n_traj ||
+            error("Old n_traj=$(old_ref.n_traj), current n_traj=$n_traj")
+
+        old_ref.m_traj == m_traj ||
+            error("Old m_traj=$(old_ref.m_traj), current m_traj=$m_traj")
+
+        old_ref.n_state == n_state ||
+            error("Old n_state=$(old_ref.n_state), current n_state=$n_state")
+
+        old_ref.phys_idx == phys_idx ||
+            error("Old phys_idx=$(old_ref.phys_idx), " *
+                "current phys_idx=$phys_idx")
+
+        old_ref.dt_eff == dt_eff ||
+            error("Old dt_eff=$(old_ref.dt_eff), current dt_eff=$dt_eff")
+
+        old_di = old_ref.dict_info
+
+        get(old_di, :type, :rbf) == :rbf ||
+            error("The old reference is not an RBF-EDMD result")
+
+        size(old_di.centers, 1) == n_state ||
+            error("Old centres have size $(size(old_di.centers)); " *
+                "expected ($n_state, :)")
+
+        get(old_di, :norm_stats, nothing) === nothing ||
+            error("This compatibility patch expects the old unnormalised dictionary")
+    end
+
     # -----------------------------------------------------------------------
     # Training data selection and fit
     # -----------------------------------------------------------------------
@@ -658,13 +855,67 @@ for (mid, tag) in method_list
                 size(S_havok))
         res = hankel_analysis(S_havok, cfg)
 
+    # else
+    #     # Pair-based Hankel methods: embed ONLY the shown coordinates.
+    #     pd = delay_embed_pairs(X_train_show, Y_train_show,
+    #                            cfg.m_embed, cfg.tau_delay;
+    #                            n_trajectories=n_traj)
+    #     println("  Using shown delay-embedded pairs: ", size(pd.S))
+    #     res = pair_analysis(pd, cfg)
+    # end
     else
-        # Pair-based Hankel methods: embed ONLY the shown coordinates.
-        pd = delay_embed_pairs(X_train_show, Y_train_show,
-                               cfg.m_embed, cfg.tau_delay;
-                               n_trajectories=n_traj)
-        println("  Using shown delay-embedded pairs: ", size(pd.S))
-        res = pair_analysis(pd, cfg)
+        if old_ref !== nothing
+            # Exact old X_aug/Y_aug, represented as a shared-parent pair dataset.
+            pd = pair_data_from_old_matrices(old_ref)
+            old_di = old_ref.dict_info
+
+            # These centres are consumed directly by _build_dict_and_project.
+            # Therefore cluster_data/k-means is never called.
+            dict_params_old = merge(
+                cfg.dict_params,
+                (
+                    nRBF           = size(old_di.centers, 2),
+                    include_states = old_di.include_states,
+                    state_indices  = get(old_di, :state_indices, nothing),
+                    kernel_type    = get(old_di, :kernel_type, :thinplate),
+                    sigma          = get(old_di, :sigma, nothing),
+                    normalize      = false,
+                    centers        = old_di.centers,
+                    seed           = nothing,
+                    max_points     = nothing,
+                )
+            )
+
+            # Match the legacy fitting configuration explicitly.
+            cfg = KoopmanConfig(
+                m_embed     = old_ref.n_state,  # legacy state_analysis setting
+                tau_delay   = old_ref.tau_delay,
+                r           = nothing,
+                use_svd     = false,
+                dict_type   = :RBF,
+                dict_params = dict_params_old,
+                edmd_method = :ridge,
+                edmd_alpha  = 1e-1,
+                proj_alpha  = 1e-6,
+                dt          = old_ref.dt_eff,
+                return_ψ    = true,
+                verbose     = true,
+            )
+
+            println("  Fitting pair-based EDMD with exact old pairs and centres")
+            println("  Supplied centres: ", size(old_di.centers))
+            res = pair_analysis(pd, cfg)
+
+        else
+            # Ordinary pair-based Hankel methods: embed ONLY shown coordinates.
+            pd = delay_embed_pairs(
+                X_train_show, Y_train_show,
+                cfg.m_embed, cfg.tau_delay;
+                n_trajectories=n_traj
+            )
+            println("  Using shown delay-embedded pairs: ", size(pd.S))
+            res = pair_analysis(pd, cfg)
+        end
     end
     println("  Koopman matrix size: $(size(res.K))")
 
