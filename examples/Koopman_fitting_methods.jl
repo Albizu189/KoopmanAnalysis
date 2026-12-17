@@ -98,7 +98,7 @@ end
 # GLOBAL CONFIGURATION
 # ============================================================================
 
-experiment_type = "HiddenDim-LargeExp-multitraj-delays"
+experiment_type = "HiddenDim-OldTest-multitraj-delays"
 regime_system   = "FHN"
 regime_name     = length(ARGS) > 0 ? ARGS[1] : "stable-limit-cycle"
 
@@ -906,6 +906,80 @@ for (mid, tag) in method_list
             println("  Supplied centres: ", size(old_di.centers))
             res = pair_analysis(pd, cfg)
 
+            # ----------------------------------------------------------
+            # OLD-FEATURE COMPARISON
+            # ----------------------------------------------------------
+            Psi_old_X = Psi_RBF(
+                old_ref.X, old_di.centers;
+                include_states = old_di.include_states,
+                state_indices  = get(old_di, :state_indices, nothing),
+                kernel_type    = get(old_di, :kernel_type, :thinplate),
+                sigma          = get(old_di, :sigma, nothing),
+            )
+
+            Psi_old_Y = Psi_RBF(
+                old_ref.Y, old_di.centers;
+                include_states = old_di.include_states,
+                state_indices  = get(old_di, :state_indices, nothing),
+                kernel_type    = get(old_di, :kernel_type, :thinplate),
+                sigma          = get(old_di, :sigma, nothing),
+            )
+
+            println("Old/new ΨX value-for-value equal: ",
+                    Psi_old_X == res.ΨX)
+            println("Old/new ΨY value-for-value equal: ",
+                    Psi_old_Y == res.ΨY)
+
+            # Release the two additional dense feature matrices.
+            Psi_old_X = nothing
+            Psi_old_Y = nothing
+            GC.gc()
+
+            # Baseline against the operator saved by the old computation.
+            K_view = res.K
+
+            println("  Saved old max|λ| = ",
+                    maximum(abs, old_ref.lambda))
+            println("  Relative Frobenius: view/old K = ",
+                    relative_frobenius(K_view, old_ref.K))
+            println("  Relative Frobenius: view/old B = ",
+                    relative_frobenius(res.B_reduced, old_ref.B_reduced))
+            println("  View K finite: ", all(isfinite, K_view))
+
+            # Full-size dense-copy multiplication control.
+            # These copies contain exactly the same binary64 values as the views.
+            PXd = Matrix(res.ΨX)
+            PYd = Matrix(res.ΨY)
+
+            @assert PXd == res.ΨX
+            @assert PYd == res.ΨY
+
+            println("  Computing dense-copy EDMD control ...")
+            K_dense = compute_koopman_operator(
+                PXd, PYd;
+                method = cfg.edmd_method,
+                alpha  = cfg.edmd_alpha,
+            )
+
+            lambda_dense = eigvals(K_dense)
+
+            println("  Dense-control max|λ| = ",
+                    maximum(abs, lambda_dense))
+            println("  Relative Frobenius: dense/view K = ",
+                    relative_frobenius(K_dense, K_view))
+            println("  Relative Frobenius: dense/old K = ",
+                    relative_frobenius(K_dense, old_ref.K))
+            println("  Dense K finite: ", all(isfinite, K_dense))
+
+            # Continue the compatibility experiment using the dense-control operator.
+            # Keep the original shared-parent views to avoid doubling offloaded storage.
+            res = merge(res, (K = K_dense,))
+
+            # Release the two temporary dense feature matrices.
+            PXd = nothing
+            PYd = nothing
+            GC.gc()
+
         else
             # Ordinary pair-based Hankel methods: embed ONLY shown coordinates.
             pd = delay_embed_pairs(
@@ -1100,100 +1174,100 @@ end
 # ============================================================================
 # FIGURE 10: TRAJECTORY COMPARISON + RMSE
 # ============================================================================
-println("\nBuilding Figure 10: Prediction trajectory comparison...")
+# println("\nBuilding Figure 10: Prediction trajectory comparison...")
 
-X_true_ref = all_results[method_list[1][1]]["X_true"]
+# X_true_ref = all_results[method_list[1][1]]["X_true"]
 
-fig1 = Figure(size=(1800, 200 + 500 * (ceil(Int, (length(method_list) + 1) / 2) + 1)))
+# fig1 = Figure(size=(1800, 200 + 500 * (ceil(Int, (length(method_list) + 1) / 2) + 1)))
 
-row_start = 0
-Label(fig1[row_start, :], "Prediction accuracy comparison — v(t) only",
-      fontsize=24, font=:bold, tellwidth=false, halign=:center)
-row_start += 1
-Label(fig1[row_start, :],
-      "$regime_system $regime_name — $n_traj_test trajectories, $n_pred-step horizon",
-      fontsize=20, tellwidth=false, halign=:center)
-row_start += 1
+# row_start = 0
+# Label(fig1[row_start, :], "Prediction accuracy comparison — v(t) only",
+#       fontsize=24, font=:bold, tellwidth=false, halign=:center)
+# row_start += 1
+# Label(fig1[row_start, :],
+#       "$regime_system $regime_name — $n_traj_test trajectories, $n_pred-step horizon",
+#       fontsize=20, tellwidth=false, halign=:center)
+# row_start += 1
 
-ax_real = Axis(fig1[row_start, 1],
-    title="Real trajectories", xlabel="Step", ylabel="v(t)",
-    titlesize=20, titlefont=:bold)
+# ax_real = Axis(fig1[row_start, 1],
+#     title="Real trajectories", xlabel="Step", ylabel="v(t)",
+#     titlesize=20, titlefont=:bold)
 
-cols_real = blue_tones(n_traj_test)
-cols_pred = orange_tones(n_traj_test)
-for j in 1:n_traj_test
-    lines!(ax_real, 0:n_pred, X_true_ref[1, :, j], color=cols_real[j], linewidth=1.5)
-end
+# cols_real = blue_tones(n_traj_test)
+# cols_pred = orange_tones(n_traj_test)
+# for j in 1:n_traj_test
+#     lines!(ax_real, 0:n_pred, X_true_ref[1, :, j], color=cols_real[j], linewidth=1.5)
+# end
 
-n_method_rows = ceil(Int, (length(method_list) + 1) / 2)
+# n_method_rows = ceil(Int, (length(method_list) + 1) / 2)
 
-METHOD_PALETTE = Makie.wong_colors()
-method_colors = Dict(mid => METHOD_PALETTE[mod1(i, length(METHOD_PALETTE))]
-                     for (i, (mid, _)) in enumerate(method_list))
+# METHOD_PALETTE = Makie.wong_colors()
+# method_colors = Dict(mid => METHOD_PALETTE[mod1(i, length(METHOD_PALETTE))]
+#                      for (i, (mid, _)) in enumerate(method_list))
 
-for (i, (mid, tag)) in enumerate(method_list)
-    row = row_start + i ÷ 2
-    col = i % 2 + 1
+# for (i, (mid, tag)) in enumerate(method_list)
+#     row = row_start + i ÷ 2
+#     col = i % 2 + 1
 
-    cfg_mid = build_method_config(mid; dt=dt_eff, r_havok=r_havok)
-    sub = "m=$(cfg_mid.m_embed), τ=$(cfg_mid.tau_delay)"
-    if cfg_mid.dict_type == :none
-        sub *= ", linear"
-    elseif cfg_mid.dict_type == :havok
-        sub *= ", r=$r_havok"
-    elseif cfg_mid.dict_type == :RBF
-        sub *= ", $(cfg_mid.dict_params.nRBF) RBF"
-        if cfg_mid.use_svd && !isnothing(cfg_mid.r)
-            sub *= ", r=$(cfg_mid.r)"
-        end
-    end
+#     cfg_mid = build_method_config(mid; dt=dt_eff, r_havok=r_havok)
+#     sub = "m=$(cfg_mid.m_embed), τ=$(cfg_mid.tau_delay)"
+#     if cfg_mid.dict_type == :none
+#         sub *= ", linear"
+#     elseif cfg_mid.dict_type == :havok
+#         sub *= ", r=$r_havok"
+#     elseif cfg_mid.dict_type == :RBF
+#         sub *= ", $(cfg_mid.dict_params.nRBF) RBF"
+#         if cfg_mid.use_svd && !isnothing(cfg_mid.r)
+#             sub *= ", r=$(cfg_mid.r)"
+#         end
+#     end
 
-    ax = Axis(fig1[row, col], title="$mid: $tag | $sub",
-        xlabel="Step", ylabel="v(t)", titlesize=20, titlefont=:bold)
+#     ax = Axis(fig1[row, col], title="$mid: $tag | $sub",
+#         xlabel="Step", ylabel="v(t)", titlesize=20, titlefont=:bold)
 
-    X_pred = all_results[mid]["X_pred"]
-    for j in 1:n_traj_test
-        lines!(ax, 0:n_pred, X_pred[1, :, j], color=cols_pred[j], linewidth=1.2)
-        lines!(ax, 0:n_pred, X_true_ref[1, :, j],
-               color=(cols_real[j], 0.5), linewidth=1.0, linestyle=:dash)
-    end
-end
+#     X_pred = all_results[mid]["X_pred"]
+#     for j in 1:n_traj_test
+#         lines!(ax, 0:n_pred, X_pred[1, :, j], color=cols_pred[j], linewidth=1.2)
+#         lines!(ax, 0:n_pred, X_true_ref[1, :, j],
+#                color=(cols_real[j], 0.5), linewidth=1.0, linestyle=:dash)
+#     end
+# end
 
-RMSE_CLIP_MAX = 10.0
-err_row = row_start + n_method_rows
-err_title = "Average RMSE — v(t)"
+# RMSE_CLIP_MAX = 10.0
+# err_row = row_start + n_method_rows
+# err_title = "Average RMSE — v(t)"
  
-ax_err = Axis(fig1[err_row, :], title=err_title,
-    xlabel="Step", ylabel="RMSE", titlesize=20, titlefont=:bold)
+# ax_err = Axis(fig1[err_row, :], title=err_title,
+#     xlabel="Step", ylabel="RMSE", titlesize=20, titlefont=:bold)
 
-# Per-method RMSE curves and per-method maximum displayed error:
-# each method's own peak, capped at RMSE_CLIP_MAX (variable per method,
-# at most RMSE_CLIP_MAX at any step)
-rmse_curves = Dict{String,Vector{Float64}}()
-err_max = Dict{String,Float64}()
-for (mid, _) in method_list
-    X_pred = all_results[mid]["X_pred"]
-    rmse_t = sqrt.(mean((X_true_ref .- X_pred).^2, dims=3))[1, :, 1]
-    rmse_curves[mid] = rmse_t
-    err_max[mid] = isnothing(RMSE_CLIP_MAX) ? maximum(rmse_t) :
-                   min(maximum(rmse_t), RMSE_CLIP_MAX)
-end
+# # Per-method RMSE curves and per-method maximum displayed error:
+# # each method's own peak, capped at RMSE_CLIP_MAX (variable per method,
+# # at most RMSE_CLIP_MAX at any step)
+# rmse_curves = Dict{String,Vector{Float64}}()
+# err_max = Dict{String,Float64}()
+# for (mid, _) in method_list
+#     X_pred = all_results[mid]["X_pred"]
+#     rmse_t = sqrt.(mean((X_true_ref .- X_pred).^2, dims=3))[1, :, 1]
+#     rmse_curves[mid] = rmse_t
+#     err_max[mid] = isnothing(RMSE_CLIP_MAX) ? maximum(rmse_t) :
+#                    min(maximum(rmse_t), RMSE_CLIP_MAX)
+# end
 
-# Common y-limit computed from all per-method maxima
-isnothing(RMSE_CLIP_MAX) || ylims!(ax_err, 0.0, maximum(values(err_max)))
+# # Common y-limit computed from all per-method maxima
+# isnothing(RMSE_CLIP_MAX) || ylims!(ax_err, 0.0, maximum(values(err_max)))
 
-for (mid, _) in method_list
-    clipped = maximum(rmse_curves[mid]) > err_max[mid]
-    lines!(ax_err, 0:n_pred, min.(rmse_curves[mid], err_max[mid]),
-           label=clipped ? "$mid (clipped)" : mid,
-           color=method_colors[mid], linewidth=2,
-           linestyle=clipped ? :dash : :solid)
-end
-axislegend(ax_err, position=:rt, framevisible=true)
+# for (mid, _) in method_list
+#     clipped = maximum(rmse_curves[mid]) > err_max[mid]
+#     lines!(ax_err, 0:n_pred, min.(rmse_curves[mid], err_max[mid]),
+#            label=clipped ? "$mid (clipped)" : mid,
+#            color=method_colors[mid], linewidth=2,
+#            linestyle=clipped ? :dash : :solid)
+# end
+# axislegend(ax_err, position=:rt, framevisible=true)
 
-save(joinpath(save_dir, "10_prediction_trajectory_comparison.png"), fig1)
-println("Saved: 10_prediction_trajectory_comparison.png")
-fig1 = nothing; GC.gc()
+# save(joinpath(save_dir, "10_prediction_trajectory_comparison.png"), fig1)
+# println("Saved: 10_prediction_trajectory_comparison.png")
+# fig1 = nothing; GC.gc()
 
 # ============================================================================
 # FIGURE 11: SPECTRUM COMPARISON
