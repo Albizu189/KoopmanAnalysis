@@ -972,8 +972,11 @@ for (mid, tag) in method_list
             println("  Dense K finite: ", all(isfinite, K_dense))
 
             # Continue the compatibility experiment using the dense-control operator.
-            # Keep the original shared-parent views to avoid doubling offloaded storage.
-            res = merge(res, (K = K_dense,))
+            res.K = K_dense
+            
+            # Ensure spectrum is recomputed rather than read from a cached decomposition.
+            res.λ = nothing
+            res.Ξ = nothing
 
             # Release the two temporary dense feature matrices.
             PXd = nothing
