@@ -762,19 +762,32 @@ end
 
 """
     edmd_pairs(pd; r, dict_type, dict_params, edmd_method, edmd_alpha,
-               proj_alpha, return_ψ, use_svd)
+               proj_alpha, return_ψ, use_svd, regression_layout)
 
-Pair version of `hankel_edmd` with the SAME memory contract: the dictionary
-is evaluated ONCE on the shared coordinate matrix, and `ΨX`/`ΨY` are
-returned as INDEX VIEWS of that single parent (`ΨX = Ψall[:, pd.x]`,
-`ΨY = Ψall[:, pd.y]`), so downstream offload logic that deduplicates shared
-storage keeps working.
+Pair version of `hankel_edmd`. The dictionary is evaluated ONCE on the shared
+coordinate matrix, and `ΨX`/`ΨY` are always returned as INDEX VIEWS of that
+single parent (`ΨX = view(Ψall, :, pd.x)`, `ΨY = view(Ψall, :, pd.y)`), so
+downstream offload logic that deduplicates shared storage keeps working.
 
 Coordinates: `Vc = S_all` when `use_svd=false` (no copy); otherwise the POD
 coordinates `Vc = U_r'·S_all` with `U_r` from `eigen(Symmetric(S_all·S_all'))`
 (leading `r` modes; `r === nothing` keeps all).  RBF centres are clustered on
 the X columns `Vc[:, pd.x]` only, and live in Vc coordinates — exactly the
 convention of `hankel_edmd` (map back with `U_r` when `use_svd=true`).
+
+`regression_layout` controls only the inputs to `compute_koopman_operator`:
+
+* `:dense` (default) materializes two temporary dense feature matrices and
+  therefore uses the strided BLAS multiplication path. This reproduces the
+  legacy `state_analysis` regression layout. Peak temporary feature storage
+  increases by `2 * nPsi * N * sizeof(Float64)` bytes.
+* `:view` passes the arbitrary-index views directly, avoiding those copies.
+  On Julia this selects generic `AbstractMatrix` multiplication; its different
+  floating-point accumulation order can be amplified by an ill-conditioned
+  regression. This option preserves the previous pair-fitting behaviour.
+
+The returned views and the projection-operator calculation are unchanged by
+this option. The selected layout is recorded in `dict_info`.
 
 Returns the `hankel_edmd` contract
 `(K_edmd, B_reduced, B_full, U_r, X_r, dict_info, ΨX, ΨY)` with
@@ -789,9 +802,13 @@ function edmd_pairs(pd::NamedTuple;
     edmd_alpha::Real=1e-3,
     proj_alpha::Real=1e-6,
     return_ψ::Bool=false,
-    use_svd::Bool=true
+    use_svd::Bool=true,
+    regression_layout::Symbol=:dense
 )
     dict_type = Symbol(lowercase(String(dict_type)))
+    regression_layout = Symbol(lowercase(String(regression_layout)))
+    regression_layout in (:dense, :view) ||
+        throw(ArgumentError("regression_layout must be :dense or :view, got $regression_layout"))
     S_all = pd.S
     n_state = size(S_all, 1)
 
@@ -817,6 +834,7 @@ function edmd_pairs(pd::NamedTuple;
     )
     ΨX = view(Ψall, :, pd.x)
     ΨY = view(Ψall, :, pd.y)
+    dict_info = merge(dict_info, (pair_regression_layout=regression_layout,))
 
     if dict_type == :hermite && r_actual > 100
         nPsi = size(Ψall, 1)
@@ -824,7 +842,12 @@ function edmd_pairs(pd::NamedTuple;
               "Consider reducing `r` or `max_deg`."
     end
 
-    K_edmd = compute_koopman_operator(ΨX, ΨY; method=edmd_method, alpha=edmd_alpha)
+    # Keep returned feature storage shared in both modes. Only :dense creates
+    # temporary contiguous copies, making the regression products BLAS-bound.
+    ΨX_fit = regression_layout == :dense ? Ψall[:, pd.x] : ΨX
+    ΨY_fit = regression_layout == :dense ? Ψall[:, pd.y] : ΨY
+    K_edmd = compute_koopman_operator(
+        ΨX_fit, ΨY_fit; method=edmd_method, alpha=edmd_alpha)
     B_full = use_svd ? U_r * B_reduced : B_reduced
 
     if return_ψ
