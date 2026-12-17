@@ -453,6 +453,12 @@ const RBF_DICT_PARAMS = (nRBF=1000, include_states=true,
                          kernel_type=:thinplate, seed=nothing,
                          max_points=nothing)
 
+# Multi-trajectory explicit-EDMD regression layout:
+#   :dense — temporary dense copies; legacy BLAS multiplication path.
+#   :view  — zero-copy shared-parent views; former generic multiplication path.
+# Dense mode temporarily adds two nPsi × N feature matrices during fitting.
+const PAIR_REGRESSION_LAYOUT = :dense
+
 # ============================================================================
 # METHOD CONFIGURATION
 # ============================================================================
@@ -484,6 +490,7 @@ function build_method_config(mid; dt, r_havok)
         dt          = dt,
         return_ψ    = c.extra.return_ψ,
         verbose     = true,
+        pair_regression_layout = PAIR_REGRESSION_LAYOUT,
     )
 end
 
@@ -1146,6 +1153,7 @@ jldopen(save_path, "a+") do f
     f["metadata/window_ic_test"] = window_ic_test
     f["metadata/x0_silent"]      = collect(x0_silent)
     f["metadata/seed"]           = SEED
+    f["metadata/pair_regression_layout"] = String(PAIR_REGRESSION_LAYOUT)
 end
 
 println("\nAll results saved to: $save_path")
