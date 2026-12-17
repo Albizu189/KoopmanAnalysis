@@ -39,13 +39,21 @@ Base.@kwdef struct KoopmanConfig
     verbose::Bool = true
     parallel::Bool = true
     seed::Union{Nothing,Int} = nothing
+    # Explicit pair-EDMD regression: :dense uses BLAS on temporary copies;
+    # :view uses the zero-copy shared-parent views.
+    pair_regression_layout::Symbol = :dense
+end
+
+function _pair_regression_layout(cfg::KoopmanConfig)
+    return Symbol(lowercase(String(cfg.pair_regression_layout)))
 end
 
 function Base.show(io::IO, cfg::KoopmanConfig)
     print(io, "KoopmanConfig(")
     print(io, "m=$(cfg.m_embed), τ=$(cfg.tau_delay), ")
     print(io, "r=$(cfg.r), dict=$(cfg.dict_type), ")
-    print(io, "method=$(cfg.edmd_method), α=$(cfg.edmd_alpha))")
+    print(io, "method=$(cfg.edmd_method), α=$(cfg.edmd_alpha), ")
+    print(io, "pair_layout=$(_pair_regression_layout(cfg)))")
 end
 
 function validate!(cfg::KoopmanConfig)
@@ -59,6 +67,8 @@ function validate!(cfg::KoopmanConfig)
         throw(ArgumentError("dict_type must be one of :hermite, :rbf, :rff, :none, :kernel, :havok, got $(cfg.dict_type)"))
     cfg.edmd_method in (:pinv, :ridge) ||
         throw(ArgumentError("edmd_method must be :pinv or :ridge, got $(cfg.edmd_method)"))
+    _pair_regression_layout(cfg) in (:dense, :view) ||
+        throw(ArgumentError("pair_regression_layout must be :dense or :view, got $(_pair_regression_layout(cfg))"))
     return cfg
 end
 
@@ -218,12 +228,19 @@ instead of a single-trajectory Hankel matrix.  Dispatch mirrors
                                 trajectory boundary)
 * `:rbf`, `:hermite`, `:rff`  → `edmd_pairs` (lift-once, ΨX/ΨY index views)
 
+For explicit-dictionary pair fits, `cfg.pair_regression_layout` selects
+`:dense` regression products (the default, using temporary BLAS-compatible
+copies) or `:view` products (the former zero-copy path). Returned feature
+matrices remain shared-parent views in either mode, and `dict_info` records
+the selected layout.
+
 The returned `AnalysisResult` follows the same field conventions as
 `hankel_analysis` — in particular `res.S` stores the shared parent `pd.S`,
 `ΨX`/`ΨY` are views of one lifted parent, and `X_r` is a view of the
 coordinate matrix — so `spectrum`, the prediction engines and disk-offload
-logic work unchanged.  In the single-trajectory limit
-`pair_analysis(pd, cfg)` reproduces `hankel_analysis(pd.S, cfg)`.
+logic work unchanged. In the single-trajectory limit `pair_analysis(pd, cfg)`
+and `hankel_analysis(pd.S, cfg)` solve the same mathematical problem; their
+floating-point results can differ with the selected multiplication layout.
 """
 function pair_analysis(pd::NamedTuple, cfg::KoopmanConfig)
     if cfg.dict_type == :none
@@ -283,7 +300,8 @@ function pair_analysis(pd::NamedTuple, cfg::KoopmanConfig)
 
     else
         # ── M2–M5, M7: Explicit dictionary EDMD on the pair views ──
-        cfg.verbose && @info "Running pair-EDMD (dict=$(cfg.dict_type), r=$(cfg.r))..."
+        layout = _pair_regression_layout(cfg)
+        cfg.verbose && @info "Running pair-EDMD (dict=$(cfg.dict_type), r=$(cfg.r), regression_layout=$layout)..."
         # Fall back to the config-level seed for every stochastic dictionary
         # step (centre clustering, bandwidth heuristic, RFF draw).
         dict_params = haskey(cfg.dict_params, :seed) ? cfg.dict_params :
@@ -293,7 +311,8 @@ function pair_analysis(pd::NamedTuple, cfg::KoopmanConfig)
                 r=cfg.r, dt=cfg.dt,
                 dict_type=cfg.dict_type, dict_params=dict_params,
                 edmd_method=cfg.edmd_method, edmd_alpha=cfg.edmd_alpha,
-                proj_alpha=cfg.proj_alpha, return_ψ=true, use_svd=cfg.use_svd
+                proj_alpha=cfg.proj_alpha, return_ψ=true, use_svd=cfg.use_svd,
+                regression_layout=layout
             )
             return AnalysisResult(K_edmd, B_full, B_reduced, U_r, X_r,
                                   dict_info, ΨX, ΨY, pd.S, cfg)
@@ -302,7 +321,8 @@ function pair_analysis(pd::NamedTuple, cfg::KoopmanConfig)
                 r=cfg.r, dt=cfg.dt,
                 dict_type=cfg.dict_type, dict_params=dict_params,
                 edmd_method=cfg.edmd_method, edmd_alpha=cfg.edmd_alpha,
-                proj_alpha=cfg.proj_alpha, return_ψ=false, use_svd=cfg.use_svd
+                proj_alpha=cfg.proj_alpha, return_ψ=false, use_svd=cfg.use_svd,
+                regression_layout=layout
             )
             return AnalysisResult(K_edmd, B_full, B_reduced, U_r, X_r,
                                   dict_info, nothing, nothing, pd.S, cfg)
