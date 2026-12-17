@@ -910,8 +910,62 @@ end
     res_e = pair_analysis(pd, cfg_e)
     @test size(res_e.K, 1) == size(res_e.K, 2)
     @test parent(res_e.ΨX) === parent(res_e.ΨY)   # one lifted parent only
+    @test res_e.dict_info.pair_regression_layout == :dense
     λ, Ξ = spectrum(res_e; howmany=10)
     @test length(λ) == 10
+
+    @testset "pair regression layout" begin
+        # Fixed centres make the two fits differ only in multiplication layout.
+        centers = pd.S[:, pd.x[1:20]]
+        dict_params = (nRBF=20, include_states=true,
+                       kernel_type=:thinplate, centers=centers)
+        common = (r=nothing, dt=0.05, dict_type=:rbf,
+                  dict_params=dict_params, edmd_method=:ridge,
+                  edmd_alpha=0.1, proj_alpha=1e-6,
+                  return_ψ=true, use_svd=false)
+
+        out_dense = edmd_pairs(pd; common..., regression_layout=:dense)
+        out_view  = edmd_pairs(pd; common..., regression_layout=:view)
+
+        K_dense = out_dense[1]
+        K_view  = out_view[1]
+        ΨX_dense_return, ΨY_dense_return = out_dense[7], out_dense[8]
+        ΨX_view_return,  ΨY_view_return  = out_view[7], out_view[8]
+
+        # The public return contract remains zero-copy and shared in both modes.
+        @test parent(ΨX_dense_return) === parent(ΨY_dense_return)
+        @test parent(ΨX_view_return) === parent(ΨY_view_return)
+        @test ΨX_dense_return == ΨX_view_return
+        @test ΨY_dense_return == ΨY_view_return
+        @test out_dense[2] == out_view[2]  # projection is layout-independent
+        @test out_dense[3] == out_view[3]
+        @test lift_state(pd.S[:, pd.x[1]], out_dense[6]) ==
+              ΨX_dense_return[:, 1]
+
+        # Each mode follows exactly the multiplication path it advertises.
+        K_dense_reference = compute_koopman_operator(
+            Matrix(ΨX_dense_return), Matrix(ΨY_dense_return);
+            method=:ridge, alpha=0.1)
+        K_view_reference = compute_koopman_operator(
+            ΨX_view_return, ΨY_view_return; method=:ridge, alpha=0.1)
+        @test K_dense == K_dense_reference
+        @test K_view == K_view_reference
+        @test edmd_pairs(pd; common...)[1] == K_dense  # low-level default
+        @test out_dense[6].pair_regression_layout == :dense
+        @test out_view[6].pair_regression_layout == :view
+
+        # KoopmanConfig propagates the option through pair_analysis.
+        cfg_view = KoopmanConfig(; m_embed=m_embed, tau_delay=tau,
+            r=nothing, use_svd=false, dict_type=:RBF, dt=0.05,
+            verbose=false, return_ψ=true, dict_params=dict_params,
+            edmd_alpha=0.1, pair_regression_layout=:view)
+        res_view = pair_analysis(pd, cfg_view)
+        @test res_view.K == K_view
+        @test res_view.dict_info.pair_regression_layout == :view
+
+        @test_throws ArgumentError edmd_pairs(
+            pd; common..., regression_layout=:invalid)
+    end
 end
 
 # ============================================================================
@@ -1190,10 +1244,16 @@ end
         @test cfg isa KoopmanConfig
         @test cfg.m_embed == 5000
         @test cfg.dict_type == :RBF
+        @test cfg.pair_regression_layout == :dense
 
         cfg2 = KoopmanConfig(m_embed=10, dict_type=:hermite)
         @test cfg2.m_embed == 10
         @test cfg2.dict_type == :hermite
+
+        cfg_view = KoopmanConfig(pair_regression_layout=:view)
+        @test validate!(cfg_view) === cfg_view
+        cfg_bad = KoopmanConfig(pair_regression_layout=:invalid)
+        @test_throws ArgumentError validate!(cfg_bad)
     end
 
     # --- embed ---
