@@ -228,8 +228,8 @@ dt_internal = 0.01
 nLag        = 10
 dt_eff      = dt_internal * nLag
 
-n_train  = 1000000
-n_pred   = 1000
+n_train  = 1500000
+n_pred   = 5000
 
 m_embed   = 20
 tau_delay = 1
@@ -238,14 +238,14 @@ max_lag   = (m_embed - 1) * tau_delay
 burn_in  = 0   # discarded snapshots from the start of each trajectory
 
 n_traj       = 2000
-window_ic    = 1.0
+window_ic    = 2.0
 
 # Length of each training trajectory (including lag buffer for delay embedding)
 m_traj = div(n_train, n_traj) + max_lag + 1
 n_pairs_per_traj = m_traj - max_lag
 
 n_traj_test = 10
-window_ic_test = 1.0
+window_ic_test = 2.0
 
 println("dt = ", dt_internal, " s  |  nLag = ", nLag, "  |  dt_eff = ", dt_eff, " s")
 println("Embedding: m=$m_embed, tau=$tau_delay, max_lag=$max_lag")
@@ -256,8 +256,8 @@ println("Trajectories: $n_traj × $m_traj steps  ($n_pairs_per_traj pairs each)"
 # FIXED POINTS
 # ============================================================================
 
-x0_silent = fixed_point(regime_system, p_det)
-println("Silent-state fixed point: x0 = ", x0_silent)
+x0_silent = [0,0.5] #fixed_point(regime_system, p_det)
+println("Chosen center point: x0 = ", x0_silent)
 
 # ============================================================================
 # TRAINING DATA — multi-trajectory with perturbed ICs
@@ -450,7 +450,7 @@ println("  S0_test (delay ICs): $(size(S0_test))")
 # STATE-SPACE DICTIONARY (RBF) — subsampled before clustering to avoid OOM
 # ============================================================================
 const RBF_DICT_PARAMS = (nRBF=1000, include_states=true,
-                         kernel_type=:thinplate, seed=nothing,
+                         kernel_type=:thinplate, seed=SEED,
                          max_points=nothing)
 
 # Multi-trajectory explicit-EDMD regression layout:
