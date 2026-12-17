@@ -131,6 +131,9 @@ s1 = jldopen(save_path_fit, "r") do f
         :n_traj          => f["metadata/n_traj"],
         :method_list     => f["metadata/method_list"],
         :avg_rmse        => f["metadata/avg_rmse"],
+        :pair_regression_layout =>
+            haskey(f, "metadata/pair_regression_layout") ?
+                read(f, "metadata/pair_regression_layout") : nothing,
     )
 end
 
@@ -159,11 +162,19 @@ U_r       = res_data[:U_r]
 dict_info = res_data[:dict_info]
 cfg_fit   = res_data[:cfg]
 
+# New fits record this in dict_info; fitting metadata is a fallback. Older
+# files contain no layout record and were produced by the former view path.
+pair_regression_layout = get(
+    dict_info, :pair_regression_layout, s1[:pair_regression_layout])
+
 # Compute spectrum
 nK = size(K, 1)
 λ, Ξ = koopman_eigendecomposition(K)
 
 println("  Fit config: dict_type=$(cfg_fit.dict_type), r=$(cfg_fit.r)")
+println("  Pair regression layout: ",
+        isnothing(pair_regression_layout) ?
+            "unrecorded (legacy arbitrary-index-view fit)" : pair_regression_layout)
 println("  Operator: K $(size(K)), $(length(λ)) eigenvalues")
 
 # Plotting machinery: same standard POD of the shown training delays
@@ -356,6 +367,8 @@ if !isfile(save_path_out)
         f["lambda"]          = λ
         f["Xi"]              = Ξ
         f["dict_info"]       = dict_info
+        f["pair_regression_layout"] = isnothing(pair_regression_layout) ?
+            "unrecorded" : String(pair_regression_layout)
         f["script_complete"] = false
     end
 end
@@ -684,6 +697,9 @@ fig_spec = nothing; GC.gc()
 # ============================================================================
 
 jldopen(save_path_out, "a+") do f
+    jld_write!(f, "pair_regression_layout",
+        isnothing(pair_regression_layout) ?
+            "unrecorded" : String(pair_regression_layout); overwrite=true)
     jld_write!(f, "script_complete", true; overwrite=true)
 end
 
