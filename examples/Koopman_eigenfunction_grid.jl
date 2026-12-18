@@ -411,7 +411,7 @@ function main()
                 linewidth=1.0, linestyle=:dash)
         end
         contour!(ax, Xg1, Xg2, F_k;
-            levels=[0.0], color=:white, linewidth=2.5)
+            levels=[0.0], color=:black, linewidth=2.5)
 
         path_k = joinpath(save_dir,
             "21_grid_joint_interception_top$(k)_$spectral_method.png")
