@@ -18,7 +18,6 @@
 # ============================================================================
 
 using KoopmanAnalysis
-using KoopmanAnalysis.Config: spectrum
 using KoopmanAnalysis.Dictionaries: Psi_slice
 using KoopmanAnalysis.Plotting
 using KoopmanAnalysis.Spectral: koopman_eigendecomposition
@@ -86,9 +85,15 @@ function result_spectrum(res, kind::Symbol)
         return koopman_eigendecomposition(Matrix(res.K'))
     end
 
-    return spectrum(res;
-        howmany=min(1000, size(res.K, 1)),
-        krylovdim=min(size(res.K, 1), 1250))
+    # JLD2 may reconstruct AnalysisResult as a NamedTuple rather than as the
+    # original mutable struct, so do not call spectrum(res) here. The fitting
+    # script normally saves λ and Ξ directly in the result.
+    if hasproperty(res, :λ) && hasproperty(res, :Ξ) &&
+       !isnothing(res.λ) && !isnothing(res.Ξ)
+        return res.λ, res.Ξ
+    end
+
+    return koopman_eigendecomposition(res.K)
 end
 
 function lift_points(X::AbstractMatrix, dict_info::NamedTuple, kind::Symbol)
