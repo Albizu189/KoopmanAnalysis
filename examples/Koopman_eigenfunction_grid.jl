@@ -223,7 +223,7 @@ function main()
     regime_name = length(ARGS) > 0 ? ARGS[1] : "stable-limit-cycle"
     spectral_method = length(ARGS) > 1 ? ARGS[2] : "Hankel_EDMD_r"
 
-    ngrid = 101
+    ngrid = 1001
     n_joint_modes_max = 7
 
     save_dir = default_save_dir(regime_system, regime_name;
@@ -407,7 +407,7 @@ function main()
         for j in modes_k
             values_j = @view φ_grid[:, :, mode_position[j]]
             contour!(ax, Xg1, Xg2, values_j;
-                levels=[0.0], color=(:white, 0.60),
+                levels=[0.0], color=:white,
                 linewidth=1.0, linestyle=:dash)
         end
         contour!(ax, Xg1, Xg2, F_k;
