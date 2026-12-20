@@ -8,7 +8,7 @@
 # CONFIGURATION
 # ============================================================================
 PROJECT_DIR="/home/sofia/Documents/julia_projects/KoopmanAnalysis"
-SCRIPT_PATH="examples/Koopman_fitting_methods.jl"
+SCRIPT_PATH="examples/Koopman_spectral_analysis.jl"
 REGIME_SYSTEM="FHN"
 EXPERIMENT_TYPE="HiddenDim-LargeExp-multitraj-delays"
 
