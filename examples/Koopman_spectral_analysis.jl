@@ -324,7 +324,7 @@ print_mem("after seed sampling")
 n_joint_modes_max = 7
 
 # Gradient-descent settings for all ZLS runs (recorded in the output JLD2)
-const GD_N_ITER    = 500
+const GD_N_ITER    = 1000
 const GD_LR        = 0.1
 const GD_TOL_MODES = 1e-12
 const GD_TOL_JOINT = 1e-12
