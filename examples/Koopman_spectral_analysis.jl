@@ -300,16 +300,20 @@ S0_modes = sample_seeds_window_integrated(
     f_det, x0_center, window_ic, length(x0_center), showdim,
     dt_internal, nLag, m_embed, tau_delay;
     n_starts=n_starts_modes, direction=fill_direction,
-    rng=MersenneTwister(SEED), max_consecutive_failures=10)
+    rng=MersenneTwister(SEED),
+    max_consecutive_failures=100,
+    max_state_abs=100.0)
 
 S0_joint = sample_seeds_window_integrated(
     f_det, x0_center, window_ic, length(x0_center), showdim,
     dt_internal, nLag, m_embed, tau_delay;
     n_starts=n_starts_joint, direction=fill_direction,
-    rng=MersenneTwister(SEED), max_consecutive_failures=10)
+    rng=MersenneTwister(SEED),
+    max_consecutive_failures=100,
+    max_state_abs=100.0)
 
-println("  S0_modes: $(size(S0_modes))")
-println("  S0_joint: $(size(S0_joint))")
+@assert all(isfinite, S0_modes) && maximum(abs, S0_modes) <= 100.0
+@assert all(isfinite, S0_joint) && maximum(abs, S0_joint) <= 100.0
 
 # Map to dictionary space for GD
 S0_modes_dict = to_dict_space(S0_modes)
@@ -432,9 +436,14 @@ X_lc_full = nothing
 S_lc_shown = build_hankel_multichannel(X_lc[showdim, :], m_embed, tau_delay)
 lc_plot = plot_coords(S_lc_shown)
 lc_len  = size(lc_plot, 2)
+# lc_plot is already in the saved plotting coordinates. Its second row
+# exists even when only one physical variable was observed.
 lc_x = lc_plot[1, :]
-lc_y = n_show >= 2 ? lc_plot[2, :] : zeros(lc_len)
-lc_z = n_show >= 3 ? lc_plot[3, :] : zeros(lc_len)
+lc_y = lc_plot[2, :]
+lc_z = n_plot >= 3 ? lc_plot[3, :] : zeros(lc_len)
+
+println("  Limit-cycle plotting ranges: ",
+        extrema(lc_x), " × ", extrema(lc_y))
 
 println("  Delay-embedded LC: $lc_len points")
 
@@ -459,7 +468,8 @@ P_joint = plot_coords(S0_joint)
 fig = Figure(size=(1300, 560))
 for (k, (P, name)) in enumerate([(P_modes, "S0_modes $(size(S0_modes, 2))"),
                                  (P_joint, "S0_joint $(size(S0_joint, 2))")])
-    ax = Axis(fig[1, k]; title=name, xlabel="v", ylabel="w", aspect=DataAspect())
+    ax = Axis(fig[1, k]; title=name, xlabel=plot_labels[1], ylabel=plot_labels[2],
+        aspect=DataAspect())
     n_draw = min(size(P, 2), 40000)
     idx = round.(Int, range(1, size(P, 2), length=n_draw))
     scatter!(ax, P[1, idx], P[2, idx]; color=(:steelblue, 0.25), markersize=3)
@@ -589,7 +599,7 @@ else
             if n_show >= 3
                 ax = Axis3(fig[1, 1];
                     title="Progressive interception (top-$k real modes)\n$modes_str\n$(size(joint_zls, 2)) pts",
-                    xlabel="v", ylabel="w", zlabel="z")
+                    xlabel=plot_labels[1], ylabel=plot_labels[2], zlabel=plot_labels[3])
                 scatter!(ax, pts_draw[1, :], pts_draw[2, :], pts_draw[3, :];
                          color=:orange, markersize=6, label="Intersection")
                 lines!(ax, lc_x, lc_y, lc_z; color=COLOR_PRIMARY, linewidth=2,
@@ -598,7 +608,7 @@ else
             else
                 ax = Axis(fig[1, 1];
                     title="Progressive interception (top-$k real modes)\n$modes_str\n$(size(joint_zls, 2)) pts",
-                    xlabel="v", ylabel="w")
+                    xlabel=plot_labels[1], ylabel=plot_labels[2])
                 scatter!(ax, pts_draw[1, :], pts_draw[2, :];
                          color=:orange, markersize=6, label="Intersection")
                 lines!(ax, lc_x, lc_y; color=COLOR_PRIMARY, linewidth=2,
@@ -622,7 +632,7 @@ else
                 if n_show >= 3
                     ax_phase = Axis3(fig_phase[1, 1];
                         title="Progressive interception (top-$k) — colored by phase eigenfunction\n$modes_str\n$(size(joint_zls, 2)) pts",
-                        xlabel="v", ylabel="w", zlabel="z")
+                        xlabel=plot_labels[1], ylabel=plot_labels[2], zlabel=plot_labels[3])
                     hm = scatter!(ax_phase, pts_draw[1, :], pts_draw[2, :], pts_draw[3, :];
                              color=θ_vals[idx_draw], colormap=:thermal, markersize=6,
                              colorrange=(-π, π))
@@ -630,7 +640,7 @@ else
                 else
                     ax_phase = Axis(fig_phase[1, 1];
                         title="Progressive interception (top-$k) — colored by phase eigenfunction\n$modes_str\n$(size(joint_zls, 2)) pts",
-                        xlabel="v", ylabel="w")
+                        xlabel=plot_labels[1], ylabel=plot_labels[2])
                     hm = scatter!(ax_phase, pts_draw[1, :], pts_draw[2, :];
                              color=θ_vals[idx_draw], colormap=:thermal, markersize=6,
                              colorrange=(-π, π))

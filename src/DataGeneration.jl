@@ -254,7 +254,10 @@ function sample_seeds_window_integrated(f_dyn, x0_center::AbstractVector,
                                         n_starts::Int,
                                         direction::Symbol=:backward,
                                         rng::AbstractRNG=Random.default_rng(),
-                                        max_consecutive_failures::Int=10)
+                                        max_consecutive_failures::Int=10,
+                                        max_state_abs::Real=Inf)
+
+    @assert max_state_abs > 0
 
     @assert direction in (:forward, :backward) "direction must be :forward or :backward"
     @assert max_consecutive_failures >= 1
@@ -286,13 +289,17 @@ function sample_seeds_window_integrated(f_dyn, x0_center::AbstractVector,
                     X_seg[:, end] = x0   # preserve drawn point as anchor
                 end
 
-                if !all(isfinite, X_seg)
+                # Finite values can still represent numerical blow-up during
+                # backward integration. Reject those trajectories and resample.
+                if !all(isfinite, X_seg) ||
+                   maximum(abs, X_seg) > max_state_abs
                     nothing
                 else
                     S_seg = build_hankel_multichannel(
                         X_seg[showdim, :], m_embed, tau_delay)
                     s = S_seg[:, end]
-                    all(isfinite, s) ? s : nothing
+                    all(isfinite, s) &&
+                        maximum(abs, s) <= max_state_abs ? s : nothing
                 end
             catch err
                 err isa InterruptException && rethrow()
@@ -309,15 +316,17 @@ function sample_seeds_window_integrated(f_dyn, x0_center::AbstractVector,
             consecutive_failures += 1
 
             if consecutive_failures >= max_consecutive_failures
-                error("Delay filling produced $consecutive_failures consecutive " *
-                      "non-finite trajectories with window_ic=$window_ic and " *
-                      "direction=$direction. Use a tighter physical window.")
+                                error("Delay filling produced $consecutive_failures consecutive " *
+                      "non-finite or divergent trajectories with " *
+                      "window_ic=$window_ic, direction=$direction, and " *
+                      "max_state_abs=$max_state_abs. Use a tighter physical window.")
             end
         end
     end
 
     if total_failures > 0
-        println("  Integrated-window sampling rejected $total_failures non-finite trajectories.")
+        println("  Integrated-window sampling rejected $total_failures " *
+                "non-finite or divergent trajectories.")
     end
 
     return S0

@@ -228,7 +228,7 @@ dt_internal = 0.01
 nLag        = 10
 dt_eff      = dt_internal * nLag
 
-n_train  = 1500000
+n_train  = 2000000
 n_pred   = 5000
 
 m_embed   = 20
