@@ -182,35 +182,23 @@ println("  Operator: K $(size(K)), $(length(λ)) eigenvalues")
 n_state = cfg_fit.m_embed * n_show
 n_state >= 2 || error("Two-dimensional POD plotting requires n_state >= 2")
 
-S_pair = jldopen(save_path_fit, "r") do f
-    key = "fit/$spectral_method/S"
-    haskey(f, key) || error("Missing training delay matrix: $key")
-    read(f, key)
+# Reuse the exact plotting coordinates saved by the fitting script.
+# No training delay matrix or POD recomputation is needed here.
+P_plot, plot_labels = jldopen(save_path_fit, "r") do f
+    P = read(f, "metadata/P_plot")
+    labels = String.(read(f, "metadata/plot_labels"))
+
+    size(P, 2) == n_state ||
+        error("Saved P_plot has $(size(P, 2)) columns; expected $n_state")
+    size(P, 1) >= 2 ||
+        error("Two-dimensional plotting requires at least two rows in P_plot")
+    length(labels) == size(P, 1) ||
+        error("plot_labels and P_plot have inconsistent dimensions")
+
+    (P, labels)
 end
 
-size(S_pair, 1) == n_state ||
-    error("Saved S has $(size(S_pair, 1)) rows; expected $n_state")
-
-# pd.S stores one terminal Y state after each trajectory's X-side columns.
-# Drop those terminal columns to recover exactly the S_train used for POD.
-size(S_pair, 2) % n_traj == 0 ||
-    error("Saved S is not divisible by n_traj")
-n_block = div(size(S_pair, 2), n_traj)
-n_block >= 2 || error("Saved S has no X-side training columns")
-
-keep_cols = vcat(
-    [((t - 1) * n_block + 1):(t * n_block - 1) for t in 1:n_traj]...
-)
-S_train_plot = S_pair[:, keep_cols]
-
-G_pod = S_train_plot * S_train_plot'
-E_pod = eigen(Symmetric(G_pod))
-p_pod = sortperm(E_pod.values; rev=true)
-U_pod = E_pod.vectors[:, p_pod]
-
-n_plot = 2
-P_plot = U_pod[:, 1:2]'
-plot_labels = ["POD1", "POD2"]
+n_plot = size(P_plot, 1)
 
 plot_coords(S::AbstractMatrix) = P_plot * S
 plot_coords(s::AbstractVector) = P_plot * s
