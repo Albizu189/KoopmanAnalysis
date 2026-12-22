@@ -1,6 +1,7 @@
 examples/LocalPaths.jl
 Project.toml
 my_run_zls_analysis_multithreads.sh
+my_run_zls_analysis_multithreads_spec.sh
 Prepare_paper_figures.jl
 logs/
 reports/
