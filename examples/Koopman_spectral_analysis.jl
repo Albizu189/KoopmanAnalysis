@@ -289,8 +289,8 @@ end
 window_ic = 2.0
 x0_center = [0.0,0.5]        # x0_silen by default
 fill_direction = :backward
-n_starts_modes = 1000
-n_starts_joint = 1000
+n_starts_modes = 10000
+n_starts_joint = 10000
 
 println("\n" * "="^60)
 println("Sampling seeds (window-integrated, $fill_direction)...")
@@ -324,7 +324,7 @@ print_mem("after seed sampling")
 n_joint_modes_max = 7
 
 # Gradient-descent settings for all ZLS runs (recorded in the output JLD2)
-const GD_N_ITER    = 1000
+const GD_N_ITER    = 10000
 const GD_LR        = 0.1
 const GD_TOL_MODES = 1e-12
 const GD_TOL_JOINT = 1e-12
